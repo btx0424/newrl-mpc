@@ -38,10 +38,11 @@ uv run --with socksio scripts/export_robokit_climb.py   # writes data/g1_climb_r
 
 ```sh
 .venv/bin/python scripts/export_feedforward.py             # holding torques -> data/g1_carry_feedforward.npz
-# mjlab G1 (realistic gains): leg stance feedforward + actuator-scaled noise (passes)
-.venv/bin/python scripts/carry.py --feedforward legs --torque-std 1.5 \
-    --relative-stop 0.01 --min-iterations 3
-.venv/bin/python scripts/carry.py --robot robokit          # robokit's kp=500 / armature=1 gains
+# mjlab G1 (realistic gains), usually passes with the defaults (6/8 runs; runs are
+# not bit-reproducible): leg stance feedforward,
+# --torque-std 1.5 noise floor, --relative-stop 0.01, --min-iterations 3
+.venv/bin/python scripts/carry.py
+.venv/bin/python scripts/carry.py --robot robokit --feedforward none   # robokit's kp=500 / armature=1 gains
 .venv/bin/python scripts/analyze_rollout.py outputs/carry_rollout.npz   # per-second error breakdown
 .venv/bin/python scripts/carry.py --open-loop              # replay reference targets, no planning
 .venv/bin/python scripts/carry.py --seconds 1 --samples 256   # quick smoke run

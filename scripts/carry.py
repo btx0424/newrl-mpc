@@ -31,13 +31,13 @@ def main() -> None:
     parser.add_argument("--seconds", type=float, default=None, help="limit the executed motion")
     parser.add_argument("--robot", choices=("mjlab", "robokit"), default="mjlab",
                         help="G1 actuator gains: mjlab motors, or robokit's kp=500/armature=1 scene")
-    parser.add_argument("--feedforward", choices=("none", "arms", "upper", "legs", "limbs", "stance"), default="none",
+    parser.add_argument("--feedforward", choices=("none", "arms", "upper", "legs", "limbs", "stance"), default="legs",
                         help="add holding torque / stiffness to reference targets: arms (+ waist) without ground "
                              "contact, or legs / all joints with stance-foot support")
-    parser.add_argument("--torque-std", type=float, default=None, help="knot noise floor in N m (/ stiffness)")
-    parser.add_argument("--relative-stop", type=float, default=None,
+    parser.add_argument("--torque-std", type=float, default=1.5, help="knot noise floor in N m (/ stiffness)")
+    parser.add_argument("--relative-stop", type=float, default=0.01,
                         help="stop when the best draw improves the plan by less than this fraction of its cost")
-    parser.add_argument("--min-iterations", type=int, default=1)
+    parser.add_argument("--min-iterations", type=int, default=3)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--checkpoint-every", type=int, default=25,
                         help="save executor checkpoints every N steps next to --output (0: none)")
