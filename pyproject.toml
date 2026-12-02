@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "newrl-mpc"
+version = "0.1.0"
+description = "Sampling-based MPC on NewRL"
+requires-python = ">=3.13"
+dependencies = ["newrl"]
+
+[project.entry-points."newrl.projects"]
+newrl_mpc = "newrl_mpc:register"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.uv.sources]
+# Core NewRL from the MPC worktree, where this project's core changes land.
+newrl = { path = "../newrl/.claude/worktrees/mpc", editable = true }
+newton = { path = "../newton", editable = true }
+assetx = { git = "https://github.com/btx0424/assetx.git", branch = "main" }
+ovstage = { index = "pypi" }
+ovrtx = { index = "pypi" }
+
+[[tool.uv.index]]
+name = "pypi"
+url = "https://pypi.org/simple"
+explicit = true

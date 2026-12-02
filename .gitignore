@@ -1,0 +1,6 @@
+data/
+.venv/
+uv.lock
+__pycache__/
+*.egg-info/
+outputs/
