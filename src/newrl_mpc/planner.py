@@ -76,6 +76,7 @@ class SamplingMPC:
         batch_size: int = 1,
         feedforward: dict[str, torch.Tensor] | None = None,
         planner_config: EnvironmentConfig | None = None,
+        record_entities: tuple[str, ...] = (),
     ) -> None:
         """`feedforward` maps joint names to holding torques per reference frame [frames] (N m).
         The reference targets the plans offset are shifted by torque / stiffness, so the
@@ -83,22 +84,40 @@ class SamplingMPC:
 
         `planner_config` is the model the draws are rolled out in; it defaults to
         `env_config`, the executed system. It must share the scene, task and checkpoint
-        fields and may use cheaper solver settings (iterations, substeps)."""
+        fields and may use cheaper solver settings (iterations, substeps).
+
+        With `record_entities`, each `plan` rolls the executed plan out once more on the
+        planner model and keeps its per-step world body poses in `planned`
+        (entity -> [batch, horizon, bodies, 7]): what the planner expected to happen."""
         self.config = config
         self.batch_size = batch_size
         self.num_draws = config.num_samples - 1
-        self.executor = StatelessEnvironment(replace(env_config, num_envs=batch_size))
         planner_config = env_config if planner_config is None else planner_config
+        recorded = tuple((entity, "body_pose_w") for entity in record_entities)
+
+        def with_recorded(config: EnvironmentConfig) -> EnvironmentConfig:
+            fields = tuple(dict.fromkeys((*config.output_physical_fields, *recorded)))
+            return replace(config, num_envs=batch_size, output_physical_fields=fields)
+
+        # The scorer's rollouts start from executor outputs, which must carry the recorded fields.
+        self.executor = StatelessEnvironment(with_recorded(env_config))
+        # Rollouts require the initial output to match the environment's own output fields.
+        planner_fields = set(planner_config.output_physical_fields)
+        extra = [f for f in self.executor.config.output_physical_fields if f not in planner_fields]
+        self.planner_drop = (
+            [("physical_state",)] if not planner_fields else [("physical_state", *field) for field in extra]
+        ) if extra else []
         # Exploding draws are an expected sampling outcome; they get infinite cost below.
         self.planner = StatelessEnvironment(
             replace(planner_config, num_envs=batch_size * self.num_draws), nan_guard=False
         )
         # The moved plan is compared with the draws, so it is scored on the same model.
-        self.scorer = (
-            self.executor
-            if planner_config == env_config
-            else StatelessEnvironment(replace(planner_config, num_envs=batch_size), nan_guard=False)
-        )
+        self.record_entities = record_entities
+        self.planned: dict[str, torch.Tensor] = {}
+        if planner_config == env_config:
+            self.scorer = self.executor
+        else:
+            self.scorer = StatelessEnvironment(with_recorded(planner_config), nan_guard=False)
         env = self.planner
         self.device = env.device
         robot = env.scene.robots["robot"]
@@ -175,7 +194,7 @@ class SamplingMPC:
         config, B, D = self.config, self.batch_size, self.num_draws
         horizon = config.horizon_steps
         reference = self.reference_targets(mdp["motion_t"], horizon)
-        tiled = sim[self.tile], mdp[self.tile], output[self.tile]
+        tiled = sim[self.tile], mdp[self.tile], output.exclude(*self.planner_drop)[self.tile]
         tiled_reference = reference[self.tile]
         std = self.node_std.expand(B, -1, -1).clone()
         center = self.nodes.clone()
@@ -220,6 +239,11 @@ class SamplingMPC:
         keep_best = moved > history[-1][1] + config.best_draw_margin * temperature
         execution = torch.where(keep_best[:, None, None], best_nodes, center)
         actions = self.actions(execution, reference[:, : config.ctrl_steps], config.ctrl_steps)
+        if self.record_entities:
+            _, _, rows = self.scorer.rollout_action_sequence(
+                sim, mdp, self.actions(execution, reference, horizon), initial_output=output, snapshot_final=False
+            )
+            self.planned = {e: rows["next", "physical_state", e, "body_pose_w"] for e in self.record_entities}
         self.nodes = torch.einsum("jk,bku->bju", self.shift, execution)
         infos = [
             dict(

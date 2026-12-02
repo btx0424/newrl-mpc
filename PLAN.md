@@ -1,7 +1,8 @@
 # newrl-mpc: G1 box carry (plan)
 
 Port of robokit `examples/sim_mpc/04_g1_carry.py` onto NewRL. Core NewRL changes
-happen in the newrl worktree `.claude/worktrees/mpc` (branch `worktree-mpc`).
+were developed in the newrl worktree `.claude/worktrees/mpc` (branch
+`worktree-mpc`) and merged into newrl main on 2026-12-03 (`8bbdb76`).
 
 ## What the robokit task is
 
@@ -173,6 +174,27 @@ sim_dt <= 0.0067 s (3+ substeps) with or without patches, while MuJoCo holds at
 every dt and Steel holds at 0.01-0.02 s. Not yet explained. Runs are not
 bit-reproducible (deterministic=False): open-loop replay of a run's actions
 leaves it after ~100 steps, so the fidelity study uses saved checkpoints.
+
+### Core options applied (2026-12-02)
+
+NewRL worktree: `SteelSimConfig(friction="patches")` (anchors cleared at the start of
+each control step, inside the physics graph), `SolverCapacityError` on Steel
+constraint overflow (with the NaN guard), `MujocoSimConfig.warn_overflow=False` by
+default, and a test that a checkpoint restores into different solver settings.
+Project: `SamplingMPC(planner_config=...)` scores the moved plan on the planner
+model; shared flags in `src/newrl_mpc/solvers.py` (Steel friction defaults to
+patches). Validation, mjlab G1, executor 2 substeps (logs `outputs/logs/v*.log`):
+
+| task | executor | planner | seeds | result | s/plan |
+|---|---|---|---|---|---|
+| climb | Steel 12, patches (core) | same | 0 | pass, 4.3 cm | 0.84 |
+| carry | Steel 25, patches (core) | same | 0-2 | 2/3 pass (s0: box 11.7 cm from goal) | 2.3-2.9 |
+| climb | MuJoCo 30/40 | 1 substep, 10/10 | 0 | pass, 3.7 cm | 0.38 (vs 0.70) |
+| carry | MuJoCo 30/40 | 1 substep, 10/10 | 0-2 | 0/3 (pelvis 16-23 cm) | 0.46-0.57 |
+| carry | MuJoCo 30/40 | 2 substeps, 10/10 | 0-2 | 3/3 pass, box 5.9-7.4 cm from goal | 0.70-0.84 (vs 0.95) |
+
+The carry tolerates fewer iterations but not a coarser planner time step; the
+climb tolerates both.
 
 ## Open decisions (defaults in brackets)
 - Physics step: [sim_dt 0.005 x 4 substeps] vs robokit's single 0.02 step.

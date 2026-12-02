@@ -15,10 +15,12 @@ uv venv --python 3.13
 uv pip install -e .
 ```
 
-`pyproject.toml` installs NewRL from the MPC worktree
-(`../newrl/.claude/worktrees/mpc`) and newton from `../newton`; adjust these
-paths for your checkouts. NewRL's own `../newton` source resolves relative to
-the worktree, so `../newrl/.claude/worktrees/newton` must link to newton.
+`pyproject.toml` installs NewRL from `../newrl` (main at or after commit
+`8bbdb76`, which has the Steel friction patches and solver capacity errors) and
+newton from `../newton`; adjust these paths for your checkouts.
+
+The scripts read the references from `data/`, which is not in version control.
+Export them as below or copy `data/` from a machine that has them.
 
 ## Reference
 
@@ -75,6 +77,25 @@ one model. Each run also saves executed actions and executor checkpoints
 (`<output>.checkpoints.pt`), which `scripts/solver_fidelity.py` uses to compare a
 setting's horizon predictions and draw ranking with a converged reference.
 
+## Viewing the plans
+
+Run with `--record-plans` to save `<output>.trajectory.npz`: the executed model
+coordinates every control step, and at every plan the body poses the planner
+expected over its horizon (from one extra rollout of the executed plan on the
+planner model, about one 40-step single-world rollout per plan). Then:
+
+```sh
+.venv/bin/python scripts/climb.py --record-plans --output outputs/climb.npz
+.venv/bin/python scripts/view.py outputs/climb.trajectory.npz --lookahead 0.4
+```
+
+and open the printed URL. The solid robot (and box) is the executed state; the
+cyan ghost is where the plan in force expected it to be `--lookahead` seconds
+later (0: now); cyan points trace that plan's pelvis over its horizon and green
+points the reference pelvis over the same window. Scrub the timeline to step
+through plans. The viewer uses NewRL's browser front end: build it once per
+checkout with `npm --prefix viewer ci && npm --prefix viewer run build`.
+
 ## Layout
 
 - `src/newrl_mpc/planner.py`: `SamplingMPC`, the robokit SimMPC update (elite
@@ -84,5 +105,6 @@ setting's horizon predictions and draw ranking with a converged reference.
   robokit's `StateTask` and `SensorTask` costs as `StateTracking` and
   `SiteTracking`, the carried box, `BoxesTerrainConfig` and `g1_robokit_gains`.
 - `src/newrl_mpc/solvers.py`: executor and planner solver settings from the command line.
+- `src/newrl_mpc/recording.py`: `TrajectoryRecorder` for `--record-plans`; `scripts/view.py` replays it.
 - Presets: `task=newrl_mpc:G1Carry`, `task=newrl_mpc:G1Climb`,
   `robot=newrl_mpc:G1RobokitGains`.

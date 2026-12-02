@@ -17,6 +17,7 @@ from tensordict import TensorDict
 from newrl.assets.robots.g1 import assetx_g1
 from newrl.env import StatelessEnvironment
 from newrl_mpc.planner import SamplingMPC, SamplingMPCConfig
+from newrl_mpc.recording import TrajectoryRecorder, record_entities
 from newrl_mpc.solvers import CONTROL_DT, add_solver_arguments, describe, environment_configs
 from newrl_mpc.tasks import REFERENCE, G1Carry, g1_robokit_gains, load_reference
 
@@ -41,6 +42,8 @@ def main() -> None:
     parser.add_argument("--checkpoint-every", type=int, default=25,
                         help="save executor checkpoints every N steps next to --output (0: none)")
     parser.add_argument("--output", default="outputs/carry_rollout.npz")
+    parser.add_argument("--record-plans", action="store_true",
+                        help="save executed states and each plan's expected trajectory for scripts/view.py")
     add_solver_arguments(parser)
     args = parser.parse_args()
 
@@ -77,7 +80,8 @@ def main() -> None:
     if args.open_loop:
         mpc, executor = None, StatelessEnvironment(env_config)
     else:
-        mpc = SamplingMPC(config, env_config, feedforward=feedforward, planner_config=planner_config)
+        mpc = SamplingMPC(config, env_config, feedforward=feedforward, planner_config=planner_config,
+                          record_entities=record_entities(env_config) if args.record_plans else ())
         executor = mpc.executor
     robot, box = executor.scene.entities["robot"], executor.scene.entities["box"]
     sim, mdp, output = executor.reset()
@@ -96,6 +100,9 @@ def main() -> None:
         nominal = executor.scene.robots["robot"].default_position[0, channel_joints]
 
     executed, checkpoints = [], []
+    recorder = TrajectoryRecorder("carry", args.reference) if args.record_plans and mpc is not None else None
+    if recorder is not None:
+        recorder.step(sim)
     rows, plans, start, plan_time = [poses(sim)], [], time.perf_counter(), 0.0
     t = 0
     while t < steps:
@@ -108,11 +115,15 @@ def main() -> None:
             torch.cuda.synchronize()
             plan_time += time.perf_counter() - tick
             plans.append(infos[0])
+            if recorder is not None:
+                recorder.plan(t, mpc)
         for k in range(min(actions.shape[1], steps - t)):
             if args.checkpoint_every and t % args.checkpoint_every == 0:
                 checkpoints.append((t, sim.clone(), mdp.clone(), output.clone()))
             sim, mdp, output = executor.step(sim, mdp, TensorDict({"action": actions[:, k]}, batch_size=[1]))
             executed.append(actions[0, k].cpu().numpy())
+            if recorder is not None:
+                recorder.step(sim)
             rows.append(poses(sim))
             t += 1
         if mpc is not None and t % 50 == 0:
@@ -137,6 +148,8 @@ def main() -> None:
         print(f"planned {len(plans)} times, {iterations:.1f} iterations/plan, {plan_time / len(plans):.2f} s/plan")
     print(f"ran in {elapsed:.0f} s for {steps * control_dt:.1f} s of motion")
     Path(args.output).parent.mkdir(parents=True, exist_ok=True)
+    if recorder is not None:
+        print(f"recorded plans to {recorder.save(args.output)}; view with scripts/view.py")
     if checkpoints:
         torch.save(checkpoints, Path(args.output).with_suffix(".checkpoints.pt"))
     np.savez(args.output, poses=sim_rows, plans=np.array([list(p.values()) for p in plans]), actions=np.stack(executed))

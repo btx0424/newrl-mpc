@@ -16,8 +16,7 @@ newrl_mpc = "newrl_mpc:register"
 where = ["src"]
 
 [tool.uv.sources]
-# Core NewRL from the MPC worktree, where this project's core changes land.
-newrl = { path = "../newrl/.claude/worktrees/mpc", editable = true }
+newrl = { path = "../newrl", editable = true }
 newton = { path = "../newton", editable = true }
 assetx = { git = "https://github.com/btx0424/assetx.git", branch = "main" }
 ovstage = { index = "pypi" }
