@@ -11,9 +11,13 @@ Writes two artifacts and prints their paths:
 """
 
 import argparse
+from pathlib import Path
 
 import torch
 
+from newrl.algos.common.replay import (
+    ReplayBuffer, compact_observations, rollout_row,
+)
 from newrl.algos.rollout import learner_reset
 from newrl.control import load_controller
 from newrl.env import StatefulEnvironment
@@ -23,6 +27,7 @@ from newrl.visualizations.configs import (
     BrowserViewerConfig, Mp4ViewerConfig, UsdViewerConfig, viewer_world_offsets,
 )
 from newrl.utils.status import viewer_url
+from newrl_mpc.cameras import CameraRecorder
 from newrl_mpc.command_planner import CommandMPC, CommandMPCConfig, format_timings
 from newrl_mpc.overlay import write_path_svg
 from newrl_mpc.spot import spot_channels
@@ -38,6 +43,10 @@ def main() -> None:
     parser.add_argument("--command-rate-cost", type=float, default=0.3)
     parser.add_argument("--no-profile", action="store_true",
                         help="skip stage timing; the plan wall time is still reported")
+    parser.add_argument("--save-transitions", action="store_true",
+                        help="write a NewRL rollout archive of the executed transitions")
+    parser.add_argument("--cameras", choices=("none", "rgb", "depth", "rgbd"), default="none",
+                        help="mount head and wrist cameras and record their frames")
     parser.add_argument("--out", default="recordings/plan_drive")
     parser.add_argument(
         "--viewer", choices=("none", "mp4", "browser", "usd"), default="mp4",
@@ -46,13 +55,18 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    task = SpotArmDrive(history=4, episode_steps=args.steps + 1)
+    outputs = {"none": (), "rgb": ("rgb",), "depth": ("depth",), "rgbd": ("rgb", "depth")}[args.cameras]
+    task = SpotArmDrive(history=4, episode_steps=args.steps + 1, cameras=outputs)
     task.mdp.seed = args.seed
     task.num_envs = 1
     # The planner reads the base pose out of its rollouts to predict a path.
-    task.output_physical_fields = (("robot", "body_pose_w"),)
+    task.output_physical_fields = (*task.output_physical_fields, ("robot", "body_pose_w"))
     executor = StatefulEnvironment(task)
     controller = load_controller(args.checkpoint, executor)
+    frames = CameraRecorder(executor, Path(f"{args.out}_seed{args.seed}"), args.steps) if outputs else None
+    replay = ReplayBuffer(
+        args.steps, executor.num_envs, "cpu", compact=compact_observations(executor),
+    ) if args.save_transitions else None
     (root,), _ = executor.scene.entities["robot"].find_bodies(task.mdp.root_body)
 
     config = CommandMPCConfig(
@@ -104,8 +118,12 @@ def main() -> None:
 
     actual, predicted = [base_xy()], []
     commands, plans = None, 0
+    steps = 0
     try:
         for step in range(args.steps):
+            if frames is not None:
+                frames.record(output, step)
+            steps = step + 1
             if step % config.ctrl_steps == 0:
                 sim, mdp = executor.snapshot()
                 commands, info = planner.plan(sim, mdp, output)
@@ -114,7 +132,13 @@ def main() -> None:
                     predicted.append([(float(x), float(y)) for x, y in planner.predicted])
             row = planner.apply_command(carry.clone(), commands[step % config.ctrl_steps][None])
             decision = controller.act(row, deterministic=True)
+            previous = output.select("observation", "mdp_state").clone()
             output = executor.step_(decision)["next"]
+            if replay is not None:
+                collected = rollout_row(previous, decision, output)
+                if replay.storage is None:
+                    replay.build(collected)
+                replay.add(collected)
             carry = output.select(*carry.keys())
             actual.append(base_xy())
             record(step + 1)
@@ -124,6 +148,11 @@ def main() -> None:
     finally:
         if viewer is not None:
             viewer.close()
+        if frames is not None:
+            frames.close(steps)
+        if replay is not None and replay.filled:
+            metadata = replay.save(f"{args.out}_seed{args.seed}.pt")
+            print(f"transitions: {args.out}_seed{args.seed}.pt ({metadata['steps']} steps)")
 
     final = float(target_offset(output["physical_state"], executor.mdp_state, "robot", root).norm())
     svg = write_path_svg(

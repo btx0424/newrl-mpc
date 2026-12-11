@@ -52,6 +52,7 @@ from newrl.tasks.drive import DOOR, SpotArmDoor
 from newrl.utils.math import quat_from_yaw, quat_mul, quat_rotate, quat_rotate_inverse, quat_yaw
 from newrl.visualizations.configs import Mp4ViewerConfig, viewer_world_offsets
 from newrl_mpc.arm import GRAVITY, ArmIK, ArmKinematics, Commands, planar, wrap
+from newrl_mpc.cameras import CameraRecorder
 from newrl_mpc.report import frame_strip, write_results
 
 PHASES = ("settle", "approach", "pregrasp", "reach", "close", "turn", "open", "release",
@@ -140,25 +141,33 @@ def main() -> None:
     parser.add_argument("--num-envs", type=int, default=16)
     parser.add_argument("--steps", type=int, default=4500)
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--deterministic", action=argparse.BooleanOptionalAction, default=False,
+                        help="make the simulator repeat bit for bit from run to run")
     parser.add_argument("--retries", type=int, default=2, help="regrasps allowed before failing")
     parser.add_argument("--viewer", choices=("none", "mp4"), default="mp4")
+    parser.add_argument("--cameras", choices=("none", "rgb", "depth", "rgbd"), default="none",
+                        help="mount head and wrist cameras and record their frames")
     parser.add_argument("--save-trajectories", action="store_true")
     parser.add_argument("--out", default="recordings/door_fsm")
     args = parser.parse_args()
+    outputs = {"none": (), "rgb": ("rgb",), "depth": ("depth",), "rgbd": ("rgb", "depth")}[args.cameras]
     out = Path(args.out) / f"seed{args.seed}"
     out.mkdir(parents=True, exist_ok=True)
 
-    task = SpotArmDoor(history=4, episode_steps=args.steps + 1)
+    task = SpotArmDoor(history=4, episode_steps=args.steps + 1, cameras=outputs)
     task.mdp.seed = args.seed
     task.num_envs = args.num_envs
+    task.deterministic = args.deterministic
     task = replace(task, sensors={
         **task.sensors, "door_touch": ContactSensorConfig("robot", ".*", counterpart="door"),
     })
     task.output_physical_fields = (
+        *task.output_physical_fields,
         ("robot", "body_pose_w"), ("robot", "joint_pos"), ("door", "body_pose_w"),
         ("door", "joint_pos"), ("door", "latch_locked"), ("door_touch", "loaded"),
     )
     env = StatefulEnvironment(task)
+    frames = CameraRecorder(env, out, args.steps) if outputs else None
     controller = load_controller(args.checkpoint, env)
     device, n, dt = env.device, args.num_envs, env.control_dt
     robot, door = env.scene.entities["robot"], env.scene.entities["door"]
@@ -270,6 +279,8 @@ def main() -> None:
     try:
         for step in range(args.steps):
             state = output["physical_state"]
+            if frames is not None:
+                frames.record(output, step)
             base = state["robot", "body_pose_w"][:, base_body]
             wrist = state["robot", "body_pose_w"][:, wrist_body]
             joints = state["robot", "joint_pos"]
@@ -521,6 +532,8 @@ def main() -> None:
     finally:
         if viewer is not None:
             viewer.close()
+        if frames is not None:
+            frames.close(steps)
 
     success = phase == DONE
     worlds = []

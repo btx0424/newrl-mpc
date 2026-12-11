@@ -16,8 +16,8 @@ from newrl.assets.robots.config import ActuatorGroup, RobotConfig
 from newrl.assets.robots.g1 import assetx_g1
 from newrl.configs import EnvironmentConfig
 from newrl.mdp.actions.joint import JointPosition
+from newrl.mdp.observations import JointPosition as JointPositionObservation
 from newrl.mdp.base import MDP, ObservationGroup, RewardGroup
-from newrl.mdp.observations import EntityField
 from newrl.solver_adapters import MujocoSimConfig
 from newrl.utils.config import runtime_field
 from newrl.terrains import TerrainConfig
@@ -293,7 +293,7 @@ def G1Carry(reference_path: str = str(REFERENCE), **overrides: Any) -> Environme
     mdp = ReferenceTrackingMDP(
         reference_path=reference_path,
         actions={"position": JointPosition(scale=1.0)},
-        observations={"proprio": ObservationGroup({"joint_pos": EntityField("robot", "joint_pos")})},
+        observations={"proprio": ObservationGroup({"joint_pos": JointPositionObservation("robot")})},
         rewards={"tracking": RewardGroup({"state": StateTracking()})},
     )
     box = CarryBox(
@@ -331,7 +331,7 @@ def G1Climb(reference_path: str = str(CLIMB_REFERENCE), **overrides: Any) -> Env
         reference_path=reference_path,
         box=None,
         actions={"position": JointPosition(scale=1.0)},
-        observations={"proprio": ObservationGroup({"joint_pos": EntityField("robot", "joint_pos")})},
+        observations={"proprio": ObservationGroup({"joint_pos": JointPositionObservation("robot")})},
         rewards={"tracking": RewardGroup({"state": StateTracking(box=None), "sites": sites})},
     )
     terrain = BoxesTerrainConfig(

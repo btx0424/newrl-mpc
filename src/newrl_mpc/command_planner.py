@@ -13,6 +13,8 @@ from newrl.control import load_controller
 from newrl.env import StatelessEnvironment
 from newrl.utils.profiling import StageProfiler
 
+from newrl_mpc.cameras import without_camera_data, without_cameras
+
 
 @dataclass(frozen=True)
 class CommandChannel:
@@ -125,11 +127,12 @@ class CommandMPC:
     ) -> None:
         self.config = config
         self.channels = tuple(channels)
+        self._executed = env_config
         self.num_draws = config.num_samples - 1
         # Exploding draws are an expected sampling outcome, scored as infinite
         # below. The caller owns execution, so the planner holds only this model.
         self.planner = StatelessEnvironment(
-            replace(env_config, num_envs=self.num_draws), nan_guard=False
+            replace(without_cameras(env_config), num_envs=self.num_draws), nan_guard=False
         )
         self.controller = load_controller(checkpoint, self.planner)
         self.device = self.planner.device
@@ -290,6 +293,7 @@ class CommandMPC:
             # Start from what is executing, so an arm held at its reset pose
             # stays there until a draw finds a reason to move it.
             self.nodes = self.current(mdp).expand(self.num_nodes, -1).clone()
+        sim, output = (without_camera_data(self._executed, t) for t in (sim, output))
         tiled = sim[self.tile], mdp[self.tile], output[self.tile]
         std = self.node_std.clone()
         center = self.nodes.clone()

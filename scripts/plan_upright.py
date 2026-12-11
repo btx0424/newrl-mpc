@@ -16,6 +16,9 @@ from pathlib import Path
 
 import torch
 
+from newrl.algos.common.replay import (
+    ReplayBuffer, compact_observations, rollout_row,
+)
 from newrl.algos.rollout import learner_reset
 from newrl.control import load_controller
 from newrl.env import StatefulEnvironment
@@ -24,6 +27,7 @@ from newrl.sensors import ContactSensorConfig
 from newrl.tasks.upright import SpotArmConeUpright, SpotArmTireUpright
 from newrl.utils.math import quat_rotate
 from newrl.visualizations.configs import Mp4ViewerConfig, viewer_world_offsets
+from newrl_mpc.cameras import CameraRecorder
 from newrl_mpc.command_planner import CommandMPC, CommandMPCConfig, format_timings
 from newrl_mpc.overlay import write_path_svg
 from newrl_mpc.report import frame_strip, write_results
@@ -50,12 +54,17 @@ def main() -> None:
                         help="override the gripper proximity term's weight (cost at its 3 m cap)")
     parser.add_argument("--viewer", choices=("none", "mp4"), default="mp4")
     parser.add_argument("--no-profile", action="store_true")
+    parser.add_argument("--save-transitions", action="store_true",
+                        help="write a NewRL rollout archive of the executed transitions")
+    parser.add_argument("--cameras", choices=("none", "rgb", "depth", "rgbd"), default="none",
+                        help="mount head and wrist cameras and record their frames")
     parser.add_argument("--out", default="recordings/upright")
     args = parser.parse_args()
     out = Path(args.out) / f"{args.task}_seed{args.seed}"
     out.mkdir(parents=True, exist_ok=True)
 
-    task = TASKS[args.task](history=4, episode_steps=args.steps + 1)
+    outputs = {"none": (), "rgb": ("rgb",), "depth": ("depth",), "rgbd": ("rgb", "depth")}[args.cameras]
+    task = TASKS[args.task](history=4, episode_steps=args.steps + 1, cameras=outputs)
     task.mdp.seed = args.seed
     task.num_envs = 1
     # Which links touch the object. Sensor history is part of the simulator
@@ -69,9 +78,14 @@ def main() -> None:
         terms["gripper_proximity"] = replace(terms["gripper_proximity"], weight=args.proximity_weight)
         task.mdp.rewards["goal"] = replace(goal, terms=terms)
     task.output_physical_fields = (
+        *task.output_physical_fields,
         ("robot", "body_pose_w"), ("object", "body_pose_w"), ("object_touch", "loaded"),
     )
     executor = StatefulEnvironment(task)
+    frames = CameraRecorder(executor, out, args.steps) if outputs else None
+    replay = ReplayBuffer(
+        args.steps, executor.num_envs, "cpu", compact=compact_observations(executor),
+    ) if args.save_transitions else None
     controller = load_controller(args.checkpoint, executor)
     robot = executor.scene.entities["robot"]
     (base_body,), _ = robot.find_bodies(task.mdp.root_body)
@@ -133,8 +147,12 @@ def main() -> None:
           f"gripper {series[0]['gripper_distance']:.2f} m away; {args.draws} draws")
 
     predicted, touches, commands, ended = [], None, None, None
+    steps = 0
     try:
         for step in range(args.steps):
+            if frames is not None:
+                frames.record(output, step)
+            steps = step + 1
             if step % config.ctrl_steps == 0:
                 sim, checkpoint = executor.snapshot()
                 commands, _ = planner.plan(sim, checkpoint, output)
@@ -142,7 +160,14 @@ def main() -> None:
                     predicted.append([(float(x), float(y)) for x, y in planner.predicted])
             command = commands[step % config.ctrl_steps]
             row = planner.apply_command(carry.clone(), command[None])
-            output = executor.step_(controller.act(row, deterministic=True))["next"]
+            decision = controller.act(row, deterministic=True)
+            previous = output.select("observation", "mdp_state").clone()
+            output = executor.step_(decision)["next"]
+            if replay is not None:
+                collected = rollout_row(previous, decision, output)
+                if replay.storage is None:
+                    replay.build(collected)
+                replay.add(collected)
             carry = output.select(*carry.keys())
             touched = output["physical_state", "object_touch", "loaded"][0]
             touches = touched.long() if touches is None else touches + touched.long()
@@ -160,6 +185,11 @@ def main() -> None:
     finally:
         if viewer is not None:
             viewer.close()
+        if frames is not None:
+            frames.close(steps)
+        if replay is not None and replay.filled:
+            metadata = replay.save(out / "transitions.pt")
+            print(f"transitions: {out}/transitions.pt ({metadata['steps']} steps)")
 
     steps = len(series) - 1
     solved_at = next((row["t"] for row in series if row["upright_error"] <= SOLVED), None)

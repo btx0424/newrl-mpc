@@ -28,6 +28,8 @@ from tensordict import TensorDict
 from newrl.configs import EnvironmentConfig
 from newrl.env import StatelessEnvironment
 
+from newrl_mpc.cameras import without_cameras
+
 
 @dataclass(frozen=True)
 class SamplingMPCConfig:
@@ -109,7 +111,8 @@ class SamplingMPC:
         ) if extra else []
         # Exploding draws are an expected sampling outcome; they get infinite cost below.
         self.planner = StatelessEnvironment(
-            replace(planner_config, num_envs=batch_size * self.num_draws), nan_guard=False
+            replace(without_cameras(planner_config), num_envs=batch_size * self.num_draws),
+            nan_guard=False,
         )
         # The moved plan is compared with the draws, so it is scored on the same model.
         self.record_entities = record_entities
@@ -117,7 +120,9 @@ class SamplingMPC:
         if planner_config == env_config:
             self.scorer = self.executor
         else:
-            self.scorer = StatelessEnvironment(with_recorded(planner_config), nan_guard=False)
+            self.scorer = StatelessEnvironment(
+                with_recorded(without_cameras(planner_config)), nan_guard=False
+            )
         env = self.planner
         self.device = env.device
         robot = env.scene.robots["robot"]
