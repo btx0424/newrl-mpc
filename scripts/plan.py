@@ -20,8 +20,8 @@ from newrl.algos.common.replay import ReplayBuffer, compact_observations, rollou
 from newrl.algos.rollout import learner_reset
 from newrl.control import load_controller
 from newrl.env import StatefulEnvironment
-from newrl.mdp.drive import target_offset
-from newrl.mdp.upright import axis_height, upright_error
+from newrl.tasks.manipulation.drive import target_offset
+from newrl.tasks.manipulation.upright import axis_height, upright_error
 from newrl.projects import load_projects
 from newrl.sensors import ContactSensorConfig
 from newrl.utils.config import main as config_main

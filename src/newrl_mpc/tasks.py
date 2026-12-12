@@ -17,7 +17,7 @@ from newrl.assets.robots.g1 import assetx_g1
 from newrl.configs import EnvironmentConfig
 from newrl.mdp.actions.joint import JointPosition
 from newrl.mdp.observations import JointPosition as JointPositionObservation
-from newrl.mdp.base import MDP, ObservationGroup, RewardGroup
+from newrl.core.mdp import MDP, ObservationGroup, RewardGroup
 from newrl.solver_adapters import MujocoSimConfig
 from newrl.utils.config import runtime_field
 from newrl.terrains import TerrainConfig

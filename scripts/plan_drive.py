@@ -21,7 +21,7 @@ from newrl.algos.common.replay import (
 from newrl.algos.rollout import learner_reset
 from newrl.control import load_controller
 from newrl.env import StatefulEnvironment
-from newrl.mdp.drive import target_offset
+from newrl.tasks.manipulation.drive import target_offset
 from newrl.tasks.drive import SpotArmDrive
 from newrl.visualizations.configs import (
     BrowserViewerConfig, Mp4ViewerConfig, UsdViewerConfig, viewer_world_offsets,
