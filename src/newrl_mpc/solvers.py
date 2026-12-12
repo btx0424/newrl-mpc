@@ -3,7 +3,7 @@
 import argparse
 from dataclasses import replace
 
-from newrl.configs import EnvironmentConfig
+from newrl.core.configs import EnvironmentConfig
 from newrl.solver_adapters import MujocoSimConfig, SteelSimConfig
 
 CONTROL_DT = 0.02

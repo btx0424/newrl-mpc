@@ -19,7 +19,7 @@ from robokit.terms.dense import ConfigurationTask, FrameVectorTask, PositionLimi
 from robokit.utils.warp_utils import wp_vec7
 from tensordict import TensorDict
 
-from newrl.env import StatefulEnvironment
+from newrl.core.env import StatefulEnvironment
 from newrl_mpc.spot import SPOT_ARM_BOUNDS, SPOT_VELOCITY_BOUNDS
 
 ARM_JOINTS = ("arm_sh0", "arm_sh1", "arm_el0", "arm_el1", "arm_wr0", "arm_wr1", "arm_f1x")

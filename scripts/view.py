@@ -22,10 +22,10 @@ import numpy as np
 import torch
 import warp as wp
 
-from newrl.env import StatelessEnvironment
+from newrl.core.env import StatelessEnvironment
 from newrl.utils.status import viewer_url
 from newrl.visualizations.configs import BrowserViewerConfig
-from newrl.visualizations.markers import Marker, RobotGhost
+from newrl.core.markers import Marker, RobotGhost
 from newrl.visualizations.timeline import Timeline
 from newrl_mpc.solvers import CONTROL_DT
 from newrl_mpc.tasks import G1Carry, G1Climb, load_reference

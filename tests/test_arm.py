@@ -12,7 +12,7 @@ import torch
 import warp as wp
 from robokit.robo import Robot, RobotSpec
 
-from newrl.env import StatefulEnvironment
+from newrl.core.env import StatefulEnvironment
 from newrl.tasks.drive import SpotArmDoor
 from newrl.utils.math import quat_rotate
 from newrl_mpc.arm import ArmIK, ArmKinematics

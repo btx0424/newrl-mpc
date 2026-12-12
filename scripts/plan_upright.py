@@ -21,7 +21,7 @@ from newrl.algos.common.replay import (
 )
 from newrl.algos.rollout import learner_reset
 from newrl.control import load_controller
-from newrl.env import StatefulEnvironment
+from newrl.core.env import StatefulEnvironment
 from newrl.tasks.manipulation.upright import axis_height, upright_error
 from newrl.sensors import ContactSensorConfig
 from newrl.tasks.upright import SpotArmConeUpright, SpotArmTireUpright

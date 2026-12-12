@@ -46,7 +46,7 @@ import torch
 
 from newrl.algos.rollout import learner_reset
 from newrl.control import load_controller
-from newrl.env import StatefulEnvironment
+from newrl.core.env import StatefulEnvironment
 from newrl.sensors import ContactSensorConfig
 from newrl.tasks.drive import DOOR, SpotArmDoor
 from newrl.utils.math import quat_from_yaw, quat_mul, quat_rotate, quat_rotate_inverse, quat_yaw

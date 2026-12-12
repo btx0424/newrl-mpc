@@ -19,7 +19,7 @@ from typing import Literal
 from newrl.algos.common.replay import ReplayBuffer, compact_observations, rollout_row
 from newrl.algos.rollout import learner_reset
 from newrl.control import load_controller
-from newrl.env import StatefulEnvironment
+from newrl.core.env import StatefulEnvironment
 from newrl.tasks.manipulation.drive import target_offset
 from newrl.tasks.manipulation.upright import axis_height, upright_error
 from newrl.projects import load_projects

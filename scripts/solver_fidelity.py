@@ -20,7 +20,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from newrl.env import StatelessEnvironment
+from newrl.core.env import StatelessEnvironment
 from newrl.solver_adapters import MujocoSimConfig, SteelSimConfig
 from newrl_mpc.tasks import G1Carry, G1Climb
 

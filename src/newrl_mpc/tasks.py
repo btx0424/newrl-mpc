@@ -12,19 +12,19 @@ import torch
 import warp as wp
 from tensordict import TensorDict
 
-from newrl.assets.robots.config import ActuatorGroup, RobotConfig
+from newrl.core.robots import ActuatorGroup, RobotConfig
 from newrl.assets.robots.g1 import assetx_g1
-from newrl.configs import EnvironmentConfig
+from newrl.core.configs import EnvironmentConfig
 from newrl.mdp.actions.joint import JointPosition
 from newrl.mdp.observations import JointPosition as JointPositionObservation
 from newrl.core.mdp import MDP, ObservationGroup, RewardGroup
 from newrl.solver_adapters import MujocoSimConfig
 from newrl.utils.config import runtime_field
-from newrl.terrains import TerrainConfig
+from newrl.core.terrain import TerrainConfig
 from newrl.utils.math import quat_conjugate, quat_mul, quat_rotate
 
 if TYPE_CHECKING:
-    from newrl.scene import Scene
+    from newrl.core.scene import Scene
 
 DATA = Path(__file__).resolve().parents[2] / "data"
 REFERENCE = DATA / "g1_carry_reference.npz"

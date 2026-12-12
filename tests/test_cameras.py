@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from newrl.env import StatefulEnvironment
+from newrl.core.env import StatefulEnvironment
 from newrl.tasks.drive import SpotArmDoor
 from newrl_mpc.cameras import CameraRecorder, load_camera_frames, without_camera_data, without_cameras
 
