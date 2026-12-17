@@ -34,6 +34,30 @@ uv run --with socksio scripts/export_robokit_climb.py   # writes data/g1_climb_r
 
 (`socksio` is only needed behind a SOCKS proxy.)
 
+## Viewing executable prior trajectories
+
+The generated jump priors live in the workspace directory
+[../../jump-priors](../../jump-priors). The `.pt` files are NewRL replay
+archives with one exact simulator and MDP checkpoint per decision step. The
+adjacent `.json` files describe the archive.
+
+Use `scripts/view_prior.py` to inspect a saved sequence in the browser timeline
+or render it to an MP4.
+
+```sh
+PYTHONPATH=../../newrl/src:src \
+  ../../newrl-projects/newrl-algos/.venv/bin/python scripts/view_prior.py \
+  ../../jump-priors/Q2Q_jump.pt --task AS2LocoFlat --world 0 --viewer browser
+
+PYTHONPATH=../../newrl/src:src \
+  ../../newrl-projects/newrl-algos/.venv/bin/python scripts/view_prior.py \
+  ../../jump-priors/stand_jump.pt --task G1LocoFlat --world 3 \
+  --viewer mp4 --output /tmp/g1_jump.mp4
+```
+
+The viewer restores each checkpoint directly, so playback shows the recorded
+trajectory without reset randomization or action re-execution.
+
 ## Run
 
 ```sh
