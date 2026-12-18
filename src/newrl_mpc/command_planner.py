@@ -8,9 +8,9 @@ from time import perf_counter
 import torch
 from tensordict import TensorDict
 
-from newrl.configs import EnvironmentConfig
+from newrl.core.configs import EnvironmentConfig
 from newrl.control import load_controller
-from newrl.env import StatelessEnvironment
+from newrl.core.env import StatelessEnvironment
 from newrl.utils.profiling import StageProfiler
 
 from newrl_mpc.cameras import without_camera_data, without_cameras

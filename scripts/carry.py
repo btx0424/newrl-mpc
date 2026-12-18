@@ -15,7 +15,7 @@ import torch
 from tensordict import TensorDict
 
 from newrl.assets.robots.g1 import assetx_g1
-from newrl.env import StatelessEnvironment
+from newrl.core.env import StatelessEnvironment
 from newrl_mpc.planner import SamplingMPC, SamplingMPCConfig
 from newrl_mpc.recording import TrajectoryRecorder, record_entities
 from newrl_mpc.solvers import CONTROL_DT, add_solver_arguments, describe, environment_configs

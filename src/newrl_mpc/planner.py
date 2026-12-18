@@ -25,8 +25,8 @@ import torch
 import warp as wp
 from tensordict import TensorDict
 
-from newrl.configs import EnvironmentConfig
-from newrl.env import StatelessEnvironment
+from newrl.core.configs import EnvironmentConfig
+from newrl.core.env import StatelessEnvironment
 
 from newrl_mpc.cameras import without_cameras
 

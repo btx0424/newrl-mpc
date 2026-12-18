@@ -30,8 +30,8 @@ import numpy as np
 import torch
 from tensordict import TensorDict
 
-from newrl.configs import EnvironmentConfig
-from newrl.env import StatefulEnvironment
+from newrl.core.configs import EnvironmentConfig
+from newrl.core.env import StatefulEnvironment
 from newrl.sensors import CameraConfig
 
 _DTYPES = {"rgb": np.uint8, "depth": np.float16}
