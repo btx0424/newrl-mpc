@@ -19,7 +19,7 @@ uv pip install -e .
 `8bbdb76`, which has the Steel friction patches and solver capacity errors) and
 newton from `../newton`; adjust these paths for your checkouts.
 
-The scripts read the references from `data/`, which is not in version control.
+The carry and climb scripts read references from `data/`, which is not in version control.
 Export them as below or copy `data/` from a machine that has them.
 
 ## Reference
@@ -34,29 +34,73 @@ uv run --with socksio scripts/export_robokit_climb.py   # writes data/g1_climb_r
 
 (`socksio` is only needed behind a SOCKS proxy.)
 
-## Viewing executable prior trajectories
+## Stationary maneuver priors
 
-The generated jump priors live in the workspace directory
-[../../jump-priors](../../jump-priors). The `.pt` files are NewRL replay
-archives with one exact simulator and MDP checkpoint per decision step. The
-adjacent `.json` files describe the archive.
+The pipeline uses four action seeds in `assets/maneuver_seeds/`. They were
+produced from AnyMotion commit `5c5a24ddf89998cc13be3d249146c6f9efbb98b3`
+and refined by shooting in NewRL. AS2 forward jump adapts the in-place AS2
+solution to its forward target. The seeds are already executable controls,
+not raw AnyMotion trajectories. The generator starts from these saved controls.
+It does not rerun AnyMotion trajectory optimization or reconstruct its original
+control-conversion search. No BlinkMimic tracking is involved. For a new
+maneuver, supply a time-aligned action seed via `collect.py --initial` and
+provide an appropriate task and scoring setup.
 
-Use `scripts/view_prior.py` to inspect a saved sequence in the browser timeline
-or render it to an MP4.
+The generator re-optimizes each seed in the native `ManeuverMDP`, evaluates
+fresh resets, records 32 successful action trajectories with simulator and MDP
+checkpoints, creates sparse and shaped reward variants, and verifies start,
+midpoint and final checkpoints. All rollouts for a task use one optimized
+open-loop action sequence, so the priors have limited action diversity. Each
+archive has an accompanying JSON and a summary reporting its success rate.
+The `--rounds 0` option skips shooting and recollects the bundled controls.
+
+Install this project in its environment as above. NewRL must include the maneuver presets and prior-state reset implementation
+(commit `4e5433ad04aeba6d456ea4a061ddafa1fee64543` or a compatible descendant). Generate the priors
+on a free GPU, for example
 
 ```sh
-PYTHONPATH=../../newrl/src:src \
-  ../../newrl-projects/newrl-algos/.venv/bin/python scripts/view_prior.py \
-  ../../jump-priors/Q2Q_jump.pt --task AS2LocoFlat --world 0 --viewer browser
-
-PYTHONPATH=../../newrl/src:src \
-  ../../newrl-projects/newrl-algos/.venv/bin/python scripts/view_prior.py \
-  ../../jump-priors/stand_jump.pt --task G1LocoFlat --world 3 \
-  --viewer mp4 --output /tmp/g1_jump.mp4
+cd /path/to/newrl-projects/newrl-mpc
+source .venv/bin/activate
+CUDA_VISIBLE_DEVICES=0 scripts/maneuver/generate.sh outputs/maneuver_priors --worlds 512 --rounds 100
 ```
 
-The viewer restores each checkpoint directly, so playback shows the recorded
-trajectory without reset randomization or action re-execution.
+The output directory is ignored by Git. Use `python scripts/maneuver/collect.py
+--help` for a single task. Pass `--initial` to override its seed, `--seed` to
+change its random seed, and `--out` to select a destination. Use
+`python scripts/maneuver/verify.py TASK --dir outputs/maneuver_priors` to
+repeat checkpoint verification. Sparse and shaped variants use the same
+recorded simulator transitions with their rewards recomputed by
+`scripts/maneuver/relabel.py`.
+
+Train SAC RLPD with the archive matching the selected task
+
+```sh
+cd /path/to/newrl-projects/newrl-mpc
+source .venv/bin/activate
+task=G1JumpTurnSparse
+prior_dir="$PWD/outputs/maneuver_priors"
+newrl train task="$task" algo=sac \
+  algo.prior_data="$prior_dir/$task.pt" \
+  algo.prior_data_ratio=0.4 algo.prior_reset_probability=0.5 \
+  task.num_envs=2048 iterations=2000 logger.enabled=true logger.mode=online
+```
+
+Choose `AS2Maneuver`, `AS2ForwardJump`, `G1Maneuver` or `G1JumpTurn`, and
+optionally append `Sparse` or `Shaped`. The shaped preset assumes SAC's
+`gamma=0.99`. To compare replay without prior-state resets, set
+`algo.prior_reset_probability=0`. To train online SAC, omit `algo.prior_data`
+and set the reset probability to zero. Set `WANDB_API_KEY` securely in the
+shell or use an existing W&B login. The native and prior-start success curves
+are logged separately. These commands do not establish learning performance.
+
+For playback, for example
+
+```sh
+python scripts/view_prior.py outputs/maneuver_priors/G1JumpTurnSparse.pt \
+  --task G1JumpTurnSparse --world 0 --viewer browser
+```
+
+The viewer restores saved checkpoints without re-executing actions.
 
 ## Run
 

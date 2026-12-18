@@ -2,10 +2,10 @@
 
 Examples::
 
-    .venv/bin/python scripts/view_prior.py ../../jump-priors/Q2Q_jump.pt \
-        --task AS2LocoFlat --world 0 --viewer browser
-    .venv/bin/python scripts/view_prior.py ../../jump-priors/stand_jump.pt \
-        --task G1LocoFlat --world 3 --viewer mp4 --output /tmp/g1_jump.mp4
+    .venv/bin/python scripts/view_prior.py ../../jump-priors/native/AS2Maneuver.pt \
+        --task AS2Maneuver --world 0 --viewer browser
+    .venv/bin/python scripts/view_prior.py ../../jump-priors/native/G1Maneuver.pt \
+        --task G1Maneuver --world 3 --viewer mp4 --output /tmp/g1_jump.mp4
 
 The archive must contain simulator and MDP checkpoints. Playback restores the
 exact decision state saved before each action, so the video shows the recorded
@@ -22,6 +22,7 @@ import torch
 from newrl.algos.common.replay import ReplayBuffer
 from newrl.core.env import StatefulEnvironment
 from newrl.tasks.locomotion.configs import AS2LocoFlat, G1LocoFlat
+from newrl.tasks.maneuver.configs import MANEUVER_TASKS
 from newrl.utils.status import viewer_url
 from newrl.visualizations.configs import BrowserViewerConfig, Mp4ViewerConfig
 from newrl.visualizations.timeline import Timeline
@@ -30,6 +31,7 @@ from newrl.visualizations.timeline import Timeline
 TASKS = {
     "AS2LocoFlat": AS2LocoFlat,
     "G1LocoFlat": G1LocoFlat,
+    **MANEUVER_TASKS,
 }
 
 
@@ -84,11 +86,11 @@ def main() -> None:
         env.reset_to(sim[args.world : args.world + 1].to(env.device), mdp[args.world : args.world + 1].to(env.device))
         viewer.begin_frame(step * env.control_dt)
         viewer.log_state(env.state)
-        viewer.end_frame()
         if args.viewer == "browser":
-            viewer.timeline.append(viewer.frame_id, step, viewer.frame, None)
-        if args.pace and args.viewer == "browser":
-            sleep(env.control_dt)
+            viewer.end_frame(pace=args.pace)
+            viewer.timeline.append(viewer.frame_id, step, viewer.keyframe(), None)
+        else:
+            viewer.end_frame()
 
     if args.viewer == "mp4":
         viewer.close()

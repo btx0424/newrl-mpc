@@ -1,0 +1,123 @@
+"""Shoot task-driven actions, then save native checkpointed maneuver replay."""
+import argparse
+import json
+from pathlib import Path
+import time
+
+import numpy as np
+import torch
+from tensordict import TensorDict
+from newrl.algos.common.replay import ReplayBuffer, rollout_row
+from newrl.core.env import StatefulEnvironment
+from newrl.tasks.maneuver.configs import AS2Maneuver, AS2ForwardJump, G1Maneuver, G1JumpTurn
+
+TASKS = {'AS2Maneuver': (AS2Maneuver, 'Q2Q_jump'), 'AS2ForwardJump': (AS2ForwardJump, 'forward'),
+         'G1Maneuver': (G1Maneuver, 'stand_jump'), 'G1JumpTurn': (G1JumpTurn, 'stand_jump_yaw180')}
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('task', choices=TASKS)
+    p.add_argument('--rounds', type=int, default=100)
+    p.add_argument('--initial', type=Path, default=None)
+    p.add_argument('--worlds', type=int, default=512)
+    p.add_argument('--seed', type=int, default=7)
+    p.add_argument('--out', type=Path, default=Path('outputs/maneuver_priors'))
+    p.add_argument('--elite', type=int, default=16)
+    a = p.parse_args()
+    if a.worlds < 32 or a.worlds % 4: raise ValueError('worlds must be at least 32 and divisible by 4')
+    if a.rounds < 0 or a.elite < 1: raise ValueError('rounds must be nonnegative and elite must be positive')
+    torch.manual_seed(a.seed)
+    factory, _ = TASKS[a.task]
+    cfg = factory(); cfg.num_envs = a.worlds
+    cfg.output_physical_fields = (('robot', 'body_pose_w'),)
+    env = StatefulEnvironment(cfg)
+    robot = env.scene.entities['robot']
+    (base,), _ = robot.find_bodies(cfg.mdp.root_body)
+    goal = cfg.mdp.goal
+    clip = np.load(a.initial or Path(__file__).resolve().parents[2] / 'assets' / 'maneuver_seeds' / (a.task + '_actions.npz'))
+    names = [x.split('/')[-1] for x in robot.joint_names]
+    if list(clip['names']) != names: raise ValueError('Joint order mismatch')
+    nominal = torch.as_tensor(clip['actions'], device=env.device)
+    if len(nominal) != goal.horizon: raise ValueError('Action horizon mismatch')
+    n, dim, horizon = a.worlds, env.action_dim, goal.horizon
+    repeats, candidates, knots = 4, n // 4, 20
+    env.reset(); start = env.snapshot()
+    target = torch.tensor(goal.displacement, device=env.device)
+    def rollout(actions, collect=False):
+        env.restore(*start)
+        records = []
+        last_out = None
+        for step in range(horizon):
+            if collect:
+                sim, memory = env.snapshot()
+                carry = last_out if last_out is not None else initial
+            decision = TensorDict({'action': actions[:, step]}, batch_size=[n])
+            out = env.step_(decision)['next']
+            if collect:
+                records.append((sim, memory, rollout_row(carry, decision, out).clone()))
+            last_out = out
+        mem = env.mdp_state
+        pose = out['physical_state', 'robot', 'body_pose_w'][:, base]
+        current = pose[:, :2] - mem['maneuver_origin'][:, :2]
+        td = (mem['maneuver_touchdown'] - target).norm(dim=-1)
+        finish = (current - target).norm(dim=-1)
+        rotation = (mem['maneuver_rotation'][:, 0] - goal.rotation).abs()
+        upright = 1 - 2 * pose[:, 3:5].square().sum(-1)
+        airborne = (mem['maneuver_max_air'][:, 0].float() / goal.min_air_steps).clamp(max=1)
+        height = (mem['maneuver_height'][:, 0] / goal.min_height).clamp(max=1)
+        landed = mem['maneuver_landed'][:, 0].float()
+        stable = (mem['maneuver_stable_steps'][:, 0].float() / goal.stable_steps).clamp(max=1)
+        success = out['reward', 'task'][:, 0] > 0
+        # Auxiliary shooting score uses the same task outcome quantities.
+        score = (10*success.float() + 2*airborne + 2*height + 2*landed + 3*stable
+                 - 5*td - 4*finish - 1.5*rotation - 2*(1-upright).clamp_min(0))
+        return score, success, (td, finish, rotation, airborne, height, stable), records
+    initial = env.reset(); start = env.snapshot()
+    center = torch.zeros((1, knots, dim), device=env.device)
+    best = center.clone(); best_quality = float('-inf')
+    started = time.monotonic()
+    for i in range(a.rounds):
+        sigma = max(.04, .55 * .965**i)
+        z = center + sigma*torch.randn(candidates, knots, dim, device=env.device)
+        z[0] = best[0]
+        residual = torch.nn.functional.interpolate(z.transpose(1,2), size=horizon, mode='linear', align_corners=True).transpose(1,2)
+        controls = (nominal[None]+residual).clamp(-5., 5.)
+        score, ok, metrics, _ = rollout(controls.repeat(repeats,1,1))
+        quality = score.reshape(repeats,candidates).mean(0)
+        k = min(a.elite,candidates)
+        top = quality.topk(k).indices
+        if quality[top[0]] > best_quality:
+            best_quality = float(quality[top[0]])
+            best = z[top[:1]].clone()
+        center = .5*center + .5*z[top].mean(0,keepdim=True)
+        if i % 10 == 0 or i == a.rounds-1:
+            print('round',i,'best',round(best_quality,3),'successes',int(ok.sum()),'seconds',round(time.monotonic()-started,1),flush=True)
+    residual = torch.nn.functional.interpolate(best.transpose(1,2), size=horizon, mode='linear', align_corners=True).transpose(1,2)
+    actions = (nominal[None]+residual).clamp(-5.,5.)
+    # Fresh task resets, independent from the search initial states.
+    initial = env.reset(); start = env.snapshot()
+    score, success, metrics, records = rollout(actions.expand(n,-1,-1), True)
+    ids = success.nonzero(as_tuple=True)[0]
+    print('evaluation successes',len(ids),'of',n,flush=True)
+    if len(ids) < 32: raise RuntimeError('Fewer than 32 successful trials; refusing to write a prior')
+    ids = ids[:32]
+    replay = ReplayBuffer(horizon, len(ids), 'cpu')
+    for sim, memory, row in records:
+        row = row[ids]
+        if replay.storage is None: replay.build(row)
+        replay.add_checkpoint(sim[ids], memory[ids]); replay.add(row)
+    a.out.mkdir(parents=True, exist_ok=True)
+    output = a.out / (a.task + '.pt')
+    replay.save(output)
+    loaded = ReplayBuffer.from_rollout(output)
+    assert len(loaded.checkpoint_rows) == horizon
+    assert loaded.storage['next','terminated'][-1].all()
+    assert (loaded.storage['next','reward','task'][-1] > 0).all()
+    for key,value in loaded.storage['observation'].items():
+        torch.testing.assert_close(value[1:],loaded.storage['next','observation',key][:-1])
+    np.savez(a.out / (a.task + '_actions.npz'), actions=actions[0].cpu().numpy(), names=names)
+    (a.out / (a.task + '_summary.json')).write_text(json.dumps({'successes':int(success.sum()),'trials':n,'seconds':time.monotonic()-started,'seed':a.seed,'rounds':a.rounds,'seed_actions':str(a.initial or 'bundled/'+a.task+'_actions.npz')},indent=2))
+    print('saved',output,flush=True)
+
+if __name__ == '__main__': main()
