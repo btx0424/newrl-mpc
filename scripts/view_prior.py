@@ -59,7 +59,11 @@ def main() -> None:
         graph_capture=False,
         device=args.device,
     )
+    # The jump priors were collected with pushes disabled. Perturbations have
+    # checkpoint state of their own, so the scene must match the archive.
+    task.mdp.perturbations = {}
     env = StatefulEnvironment(task)
+    env.reset()
     sim0, mdp0 = prior.checkpoint_rows[0]
     env.reset_to(sim0[args.world : args.world + 1].to(env.device), mdp0[args.world : args.world + 1].to(env.device))
 
