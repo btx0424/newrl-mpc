@@ -55,7 +55,7 @@ archive has an accompanying JSON and a summary reporting its success rate.
 The `--rounds 0` option skips shooting and recollects the bundled controls.
 
 Install this project in its environment as above. NewRL must include the maneuver presets and prior-state reset implementation
-(commit `4e5433ad04aeba6d456ea4a061ddafa1fee64543` or a compatible descendant). Generate the priors
+(commit `5c8883c` or a compatible descendant). Generate the priors
 on a free GPU, for example
 
 ```sh
@@ -177,3 +177,25 @@ checkout with `npm --prefix viewer ci && npm --prefix viewer run build`.
 - `src/newrl_mpc/recording.py`: `TrajectoryRecorder` for `--record-plans`; `scripts/view.py` replays it.
 - Presets: `task=newrl_mpc:G1Carry`, `task=newrl_mpc:G1Climb`,
   `robot=newrl_mpc:G1RobokitGains`.
+
+### JumpTurn commands and hindsight replay
+
+Fresh JumpTurn resets sample 90–180 degrees. Shooting pins the command to
+180 degrees for the bundled seed. Prior resets keep that command and restore
+the first qualified touchdown angle when a landing has already occurred.
+
+For a previous fixed-angle archive, rebuild the three checkpointed variants
+from the base file in a separate directory. This preserves the original
+simulator states and actions and requires no shooting.
+
+```sh
+python scripts/maneuver/relabel.py \
+  --upgrade-turn-from outputs/maneuver_priors/G1JumpTurn.pt \
+  --dir outputs/turn-her
+python scripts/maneuver/verify.py G1JumpTurnSparse --dir outputs/turn-her
+```
+
+Use the rebuilt directory as `prior_dir` for the training command above.
+For any JumpTurn variant, add `algo.her_ratio=0.5` to attempt touchdown
+relabeling on half the online samples. SAC leaves demonstrations unchanged.
+See NewRL's `docs/maneuver.md` for eligibility and diagnostics.

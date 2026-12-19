@@ -30,6 +30,9 @@ def main():
     torch.manual_seed(a.seed)
     factory, _ = TASKS[a.task]
     cfg = factory(); cfg.num_envs = a.worlds
+    if cfg.mdp.rotation_range is not None:
+        # The bundled open-loop turn targets the nominal half-turn.
+        cfg.mdp.rotation_range = (cfg.mdp.goal.rotation,) * 2
     cfg.output_physical_fields = (('robot', 'body_pose_w'),)
     env = StatefulEnvironment(cfg)
     robot = env.scene.entities['robot']

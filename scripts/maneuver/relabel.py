@@ -10,6 +10,26 @@ from newrl.tasks.maneuver.configs import MANEUVER_TASKS
 from newrl.tasks.maneuver.mdp import ManeuverObservation, _advance
 
 
+def upgrade_turn(source, destination):
+    """Rebuild decision-time goal and first touchdown memory from recorded commands."""
+    replay = ReplayBuffer.from_rollout(source)
+    data = replay.storage
+    goal = MANEUVER_TASKS['G1JumpTurn']().mdp.goal
+    assert replay.filled == goal.horizon == len(replay.checkpoint_rows)
+    assert not data['next', 'done'][:-1].any()
+    angle = torch.zeros(replay.num_envs, 1)
+    for i, (_, memory) in enumerate(replay.checkpoint_rows):
+        current = data['observation', 'command'][i]
+        successor = data['next', 'observation', 'command'][i]
+        torch.testing.assert_close(current[:, 5:6], torch.full_like(angle, goal.rotation))
+        memory['maneuver_target_rotation'] = current[:, 5:6].clone()
+        memory['maneuver_touchdown_rotation'] = angle
+        landed_now = ~current[:, 28:29].bool() & successor[:, 28:29].bool()
+        angle = torch.where(landed_now, successor[:, 22:23], angle)
+    destination.mkdir(parents=True, exist_ok=True)
+    replay.save(destination / source.name)
+
+
 def relabel(source, suffix):
     replay = ReplayBuffer.from_rollout(source)
     name = source.stem + suffix
@@ -70,8 +90,15 @@ if __name__ == '__main__':
     torch.set_num_threads(1)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--dir', type=Path, default=Path('outputs/maneuver_priors'))
+    parser.add_argument('--upgrade-turn-from', type=Path,
+                        help='Read an old G1JumpTurn.pt and rebuild all three variants in --dir')
     parser.add_argument('--tasks', nargs='+', default=('AS2Maneuver', 'AS2ForwardJump', 'G1Maneuver', 'G1JumpTurn'))
     args = parser.parse_args()
+    if args.upgrade_turn_from:
+        if args.upgrade_turn_from.name != 'G1JumpTurn.pt' or args.upgrade_turn_from.parent.resolve() == args.dir.resolve():
+            parser.error('Supply G1JumpTurn.pt and a separate output directory')
+        upgrade_turn(args.upgrade_turn_from, args.dir)
+        args.tasks = ['G1JumpTurn']
     for task in args.tasks:
         for variant in ('Sparse', 'Shaped'):
             relabel(args.dir / (task + '.pt'), variant)
