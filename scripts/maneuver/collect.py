@@ -9,9 +9,11 @@ import torch
 from tensordict import TensorDict
 from newrl.algos.common.replay import ReplayBuffer, rollout_row
 from newrl.core.env import StatefulEnvironment
-from newrl.tasks.maneuver.configs import AS2Maneuver, AS2ForwardJump, G1Maneuver, G1JumpTurn
+from newrl.tasks.maneuver.configs import AS2Maneuver, AS2ForwardJump, AS2Backflip, G1Maneuver, G1FrontFlip, G1RightFlip, G1JumpTurn, G1JumpTurn90, G1JumpTurn270
 
-TASKS = {'AS2Maneuver': (AS2Maneuver, 'Q2Q_jump'), 'AS2ForwardJump': (AS2ForwardJump, 'forward'),
+TASKS = {'AS2Backflip': (AS2Backflip, 'Q2Q_back360'), 'AS2Maneuver': (AS2Maneuver, 'Q2Q_jump'), 'AS2ForwardJump': (AS2ForwardJump, 'forward'),
+         'G1JumpTurn90': (G1JumpTurn90, 'stand_jump_yaw90'), 'G1JumpTurn270': (G1JumpTurn270, 'stand_jump_yaw270'),
+         'G1FrontFlip': (G1FrontFlip, 'stand_front360'), 'G1RightFlip': (G1RightFlip, 'stand_right360'),
          'G1Maneuver': (G1Maneuver, 'stand_jump'), 'G1JumpTurn': (G1JumpTurn, 'stand_jump_yaw180')}
 
 

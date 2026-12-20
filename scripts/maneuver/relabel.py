@@ -92,7 +92,7 @@ if __name__ == '__main__':
     parser.add_argument('--dir', type=Path, default=Path('outputs/maneuver_priors'))
     parser.add_argument('--upgrade-turn-from', type=Path,
                         help='Read an old G1JumpTurn.pt and rebuild all three variants in --dir')
-    parser.add_argument('--tasks', nargs='+', default=('AS2Maneuver', 'AS2ForwardJump', 'G1Maneuver', 'G1JumpTurn'))
+    parser.add_argument('--tasks', nargs='+', default=('AS2Maneuver', 'AS2ForwardJump', 'AS2Backflip', 'G1Maneuver', 'G1JumpTurn', 'G1JumpTurn90', 'G1JumpTurn270', 'G1FrontFlip', 'G1RightFlip'))
     args = parser.parse_args()
     if args.upgrade_turn_from:
         if args.upgrade_turn_from.name != 'G1JumpTurn.pt' or args.upgrade_turn_from.parent.resolve() == args.dir.resolve():

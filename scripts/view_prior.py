@@ -28,7 +28,16 @@ from newrl.visualizations.configs import BrowserViewerConfig, Mp4ViewerConfig
 from newrl.visualizations.timeline import Timeline
 
 
+def parkour_task(motion):
+    from maneuver.direct.robust_parkour import setup
+
+    root = Path(__file__).resolve().parents[1] / "outputs/shooting"
+    return setup(root, motion, 1, 94351)[0]
+
+
 TASKS = {
+    "G1Vault": lambda: parkour_task("vault"),
+    "G1WallFlip": lambda: parkour_task("wallflip"),
     "AS2LocoFlat": AS2LocoFlat,
     "G1LocoFlat": G1LocoFlat,
     **MANEUVER_TASKS,

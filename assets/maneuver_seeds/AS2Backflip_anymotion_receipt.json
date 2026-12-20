@@ -1,0 +1,22 @@
+{
+ "id": "Q2Q_back360",
+ "converged": true,
+ "status": "Solve_Succeeded",
+ "iters": 69,
+ "solve_s": 25.3,
+ "objective": 1.6859946066864555,
+ "unified": true,
+ "n_custom_constraints": 0,
+ "durations": [
+  0.224,
+  0.245,
+  0.524,
+  0.45
+ ],
+ "tau_ratio_max": 0.952,
+ "vel_ratio_max": 0.8889,
+ "motor_env_max": 0.9433,
+ "base_resid_mg": 0.0013,
+ "clear_margin_m": 0.1034,
+ "selfcol_margin": -0.0
+}

@@ -102,6 +102,68 @@ python scripts/view_prior.py outputs/maneuver_priors/G1JumpTurnSparse.pt \
 
 The viewer restores saved checkpoints without re-executing actions.
 
+`AS2Backflip` and its Sparse and Shaped variants use a stationary-start
+Q2Q_back360 solution from AnyMotion commit `5c5a24ddf89998cc13be3d249146c6f9efbb98b3`.
+The bundled action seed was converted from the saved AnyMotion packet and
+refined with 200 rounds of native shooting. Recreate the initial conversion with
+`python scripts/maneuver/convert_as2_backflip.py assets/maneuver_seeds/AS2Backflip_anymotion_packet.npz OUTPUT.npz`;
+pass that output to `collect.py AS2Backflip --initial OUTPUT.npz` for fresh shooting.
+The AnyMotion solve omitted non-colliding display meshes; collision geometry
+and dynamics were retained. See the saved receipt and prior search logs.
+The initial prior passed the task reward but had non-foot ground contact in
+17 of 32 audited rollouts. A contact-aware refinement passed 512/512 fresh
+resets with no detected non-foot ground contact. Its verified archives are in
+`outputs/maneuver_priors/backflip_contact_clean/` and its seed is
+`assets/maneuver_seeds/AS2Backflip_contact_clean_actions.npz`. The task reward
+does not itself reject non-foot contact.
+The contact-aware search used 512 worlds and 200 rounds, starting from the
+initial optimized `AS2Backflip_actions.npz`; its experimental script and log
+are saved next to the clean archives. Recollect its candidate with `collect.py`
+and `--rounds 0`, then relabel and verify as above.
+
+## G1 additional jump turns
+
+`G1JumpTurn90` and `G1JumpTurn270` turn +90 and +270 degrees, respectively,
+from a stationary stance. Append `Sparse` or `Shaped` for those reward variants.
+The 270-degree target measures accumulated rotation, so it differs from -90.
+
+The bundled 90-degree seed was refined from an AnyMotion trajectory; 511 of
+512 fresh resets succeeded. Its three checkpointed priors are in
+`outputs/maneuver_priors/`. Recreate the initial action seed from the saved
+packet with `python scripts/maneuver/convert_g1_turn.py 90 PACKET OUTPUT`,
+then refine it with `collect.py G1JumpTurn90 --initial OUTPUT`.
+
+The bundled 270-degree seed comes from [actuator-aware AnyMotion and
+deterministic recovery correction](scripts/maneuver/direct/README.md).
+It passed 331 of 512 stationary resets with zero shooting rounds. The three
+270-degree archives are in `outputs/maneuver_priors/`. Use
+`python scripts/maneuver/collect.py G1JumpTurn270 --rounds 0 --out NEW_DIR`
+to collect directly. The separate 90-degree experiment passed 354 of 512
+resets and lives under `outputs/g1-direct/priors/` alongside the 270-degree
+experiment. The original 90-degree seed remains the default.
+
+### Standing G1 flip priors
+
+The [direct AnyMotion pipeline](scripts/maneuver/direct/README.md) supplies
+`G1FrontFlip` (stand_front360) and `G1RightFlip` (stand_right360).
+Under 512 stationary resets per task with collection seed 31, the fixed
+commands passed 151 and 449 trials respectively. Each archive keeps 32
+successful trajectories. Append `Sparse` or `Shaped` for relabeled variants.
+Rebuild from bundled commands on an idle GPU in a fresh directory.
+
+```bash
+set -e
+out=$(mktemp -d "$PWD/outputs/flips.XXXXXXXX")
+py=../../newrl/.venv/bin/python
+for task in G1FrontFlip G1RightFlip; do
+    "$py" scripts/maneuver/collect.py "$task" --seed 31 --worlds 512 --rounds 0 --out "$out"
+    "$py" scripts/maneuver/relabel.py --dir "$out" --tasks "$task"
+    for suffix in '' Sparse Shaped; do
+        "$py" scripts/maneuver/verify.py "$task$suffix" --dir "$out"
+    done
+done
+```
+
 ## Run
 
 ```sh
