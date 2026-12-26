@@ -126,6 +126,16 @@ python scripts/view_prior.py outputs/maneuver_priors/G1JumpTurnSparse.pt \
 
 The viewer restores saved checkpoints without re-executing actions.
 
+Pass a folder to browse every archive in it. The browser's Prior dropdown
+switches archives; the viewer restarts on the same port and the page reloads.
+The task is inferred from each archive name, Sparse and Shaped duplicates are
+skipped unless `--variants` is given, and archives that this NewRL cannot
+replay are skipped with a message. `--viewer mp4` renders each archive to a file.
+
+```sh
+python scripts/view_prior.py ../../jump-priors/native-recovery/complete --world 3
+```
+
 `AS2Backflip` and its Sparse and Shaped variants use a stationary-start
 Q2Q_back360 solution from AnyMotion commit `5c5a24ddf89998cc13be3d249146c6f9efbb98b3`.
 The bundled action seed was converted from the saved AnyMotion packet and

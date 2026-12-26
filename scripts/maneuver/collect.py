@@ -1,7 +1,8 @@
 """Shoot task-driven actions, then save native checkpointed maneuver replay."""
 import argparse
 import json
-from math import radians
+from math import inf, radians
+import re
 from pathlib import Path
 import time
 
@@ -27,6 +28,17 @@ def _hold_last(actions: torch.Tensor, steps: int) -> torch.Tensor:
         raise ValueError('Action sequence is longer than the task horizon')
     tail = actions[..., -1:, :].expand(*actions.shape[:-2], steps - actions.shape[-2], actions.shape[-1])
     return torch.cat((actions, tail), dim=-2)
+
+
+def action_bounds(cfg, names, device):
+    """Per-channel policy-action bounds: the task's joint clamps, at most the seed range of 5."""
+    (action,) = cfg.mdp.actions.values()
+    spec = action.clamp
+    if spec is None or not isinstance(spec, dict):
+        bounds = [inf if spec is None else float(spec)] * len(names)
+    else:
+        bounds = [next((float(v) for k, v in spec.items() if re.fullmatch(k, name)), inf) for name in names]
+    return torch.tensor(bounds, device=device).clamp(max=5.)
 
 
 def main():
@@ -67,7 +79,9 @@ def main():
     clip = np.load(a.initial or Path(__file__).resolve().parents[2] / 'assets' / 'maneuver_seeds' / (a.task + '_actions.npz'))
     names = [x.split('/')[-1] for x in robot.joint_names]
     if list(clip['names']) != names: raise ValueError('Joint order mismatch')
-    nominal = torch.as_tensor(clip['actions'], device=env.device)
+    # Store exactly what the environment executes: clip to its action clamps.
+    bound = action_bounds(cfg, names, env.device)
+    nominal = torch.as_tensor(clip['actions'], device=env.device).clamp(-bound, bound)
     if not 0 < len(nominal) <= goal.horizon:
         raise ValueError('Action horizon mismatch')
     if len(nominal) != goal.horizon and not a.task.startswith('G1JumpTurn'):
@@ -123,7 +137,7 @@ def main():
         z = center + sigma*torch.randn(candidates, knots, dim, device=env.device)
         z[0] = best[0]
         residual = torch.nn.functional.interpolate(z.transpose(1,2), size=horizon, mode='linear', align_corners=True).transpose(1,2)
-        controls = (nominal[None]+residual).clamp(-5., 5.)
+        controls = (nominal[None]+residual).clamp(-bound, bound)
         score, ok, metrics, _ = rollout(controls.repeat(repeats,1,1))
         quality = score.reshape(repeats,candidates).mean(0)
         k = min(a.elite,candidates)
@@ -135,12 +149,12 @@ def main():
         if i % 10 == 0 or i == a.rounds-1:
             print('round',i,'best',round(best_quality,3),'successes',int(ok.sum()),'seconds',round(time.monotonic()-started,1),flush=True)
     residual = torch.nn.functional.interpolate(best.transpose(1,2), size=horizon, mode='linear', align_corners=True).transpose(1,2)
-    actions = (nominal[None]+residual).clamp(-5.,5.)
+    actions = (nominal[None]+residual).clamp(-bound, bound)
     # Fresh task resets, independent from the search initial states.
     initial = env.reset(); start = env.snapshot()
     if seed_steps < horizon:
         from recovery import optimize_recovery
-        actions = optimize_recovery(env, nominal, base, block=2 if a.task == "G1JumpTurn90" else 3, candidates=16)
+        actions = optimize_recovery(env, nominal, base, bound, block=2 if a.task == "G1JumpTurn90" else 3, candidates=16)
     score, success, metrics, records = rollout(actions.expand(n,-1,-1), True)
     ids = success.nonzero(as_tuple=True)[0]
     print('evaluation successes',len(ids),'of',n,flush=True)

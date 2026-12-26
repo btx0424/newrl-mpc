@@ -7,7 +7,7 @@ from tensordict import TensorDict
 
 
 @torch.no_grad()
-def optimize_recovery(env, seed, base, *, first=65, block=3, candidates=32):
+def optimize_recovery(env, seed, base, bound, *, first=65, block=3, candidates=32):
     """Search from each real reset with short overlapping simulator rollouts.
 
     Each search commits a block of leg commands and retains the remaining
@@ -43,7 +43,7 @@ def optimize_recovery(env, seed, base, *, first=65, block=3, candidates=32):
         for j in range(length):
             action = controls[index, start+j]
             action[:, :12] += min(1., (j+1)/4) * delta
-            out = step(planner, action.clamp_(-5, 5))
+            out = step(planner, action.clamp_(-bound, bound))
             state = planner.mdp_state
             pose = out["physical_state", "robot", "body_pose_w"][:, base]
             xy = (pose[:, :2] - state["maneuver_origin"][:, :2]).norm(dim=-1)
@@ -59,7 +59,7 @@ def optimize_recovery(env, seed, base, *, first=65, block=3, candidates=32):
         pick = score.nan_to_num(nan=1e6).view(candidates,n).argmin(0)*n + batch
         ramp = torch.arange(1, len(seed)-start+1, device=device).clamp_max(4)/4
         controls[:, start:, :12] += ramp[None,:,None]*delta[pick,None]
-        controls.clamp_(-5, 5)
+        controls.clamp_(-bound, bound)
         for t in range(start, min(start+block,len(seed))):
             step(env, controls[:, t])
         print("recovery", start, "stable", int((env.mdp_state["maneuver_stable_steps"]>0).sum()),flush=True)
