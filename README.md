@@ -176,6 +176,18 @@ to collect directly. The separate 90-degree experiment passed 354 of 512
 resets and lives under `outputs/g1-direct/priors/` alongside the 270-degree
 experiment. The original 90-degree seed remains the default.
 
+### Forward jump prior
+
+`G1JumpForward` jumps 1 m ahead. `direct/solve_g1.py MODEL stand_jump OUT --forward 1.0`
+solves the trajectory, and `refine_forward.py` searches its flight commands for a seed
+that lands near the goal in NewRL. `collect.py` then fits a recovery to each reset
+from the bundled seed.
+
+```bash
+py=../../newrl/.venv/bin/python
+"$py" scripts/maneuver/collect.py G1JumpForward --worlds 512 --rounds 0 --out NEW_DIR
+```
+
 ### Standing G1 flip priors
 
 The [direct AnyMotion pipeline](scripts/maneuver/direct/README.md) supplies

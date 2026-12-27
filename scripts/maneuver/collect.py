@@ -12,11 +12,12 @@ from tensordict import TensorDict
 from newrl.algos.common.replay import ReplayBuffer, rollout_row
 from newrl.core.env import StatefulEnvironment
 from newrl.tasks.maneuver.mdp import rotation_error
-from newrl.tasks.maneuver.configs import MANEUVER_TASKS, AS2Maneuver, AS2ForwardJump, AS2Backflip, G1Maneuver, G1FrontFlip, G1RightFlip, G1JumpTurn, G1JumpTurn90, G1JumpTurn270
+from newrl.tasks.maneuver.configs import MANEUVER_TASKS, AS2Maneuver, AS2ForwardJump, AS2Backflip, G1Maneuver, G1FrontFlip, G1RightFlip, G1JumpTurn, G1JumpTurn90, G1JumpTurn270, G1JumpForward
 
 TASKS = {'AS2Backflip': (AS2Backflip, 'Q2Q_back360'), 'AS2Maneuver': (AS2Maneuver, 'Q2Q_jump'), 'AS2ForwardJump': (AS2ForwardJump, 'forward'),
          'G1JumpTurn90': (G1JumpTurn90, 'stand_jump_yaw90'), 'G1JumpTurn270': (G1JumpTurn270, 'stand_jump_yaw270'),
          'G1FrontFlip': (G1FrontFlip, 'stand_front360'), 'G1RightFlip': (G1RightFlip, 'stand_right360'),
+         'G1JumpForward': (G1JumpForward, 'stand_jump'),
          'G1Maneuver': (G1Maneuver, 'stand_jump'), 'G1JumpTurn': (G1JumpTurn, 'stand_jump_yaw180')}
 
 
@@ -84,9 +85,9 @@ def main():
     nominal = torch.as_tensor(clip['actions'], device=env.device).clamp(-bound, bound)
     if not 0 < len(nominal) <= goal.horizon:
         raise ValueError('Action horizon mismatch')
-    if len(nominal) != goal.horizon and not a.task.startswith('G1JumpTurn'):
+    if len(nominal) != goal.horizon and not a.task.startswith('G1Jump'):
         raise ValueError('Action horizon mismatch')
-    # Jump-turn seeds cover the flight. Hold the last action to initialize the
+    # Jump seeds cover the flight. Hold the last action to initialize the
     # recovery tail, then let shooting adjust the full horizon.
     seed_steps = len(nominal)
     if seed_steps < goal.horizon:

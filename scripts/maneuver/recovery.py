@@ -46,9 +46,11 @@ def optimize_recovery(env, seed, base, bound, *, first=65, block=3, candidates=3
             out = step(planner, action.clamp_(-bound, bound))
             state = planner.mdp_state
             pose = out["physical_state", "robot", "body_pose_w"][:, base]
-            xy = (pose[:, :2] - state["maneuver_origin"][:, :2]).norm(dim=-1)
+            xy = (pose[:, :2] - state["maneuver_origin"][:, :2] - pose.new_tensor(goal.displacement)).norm(dim=-1)
             tilt = pose[:, 3:5].norm(dim=-1)
-            yaw = (state["maneuver_rotation"][:, 0] - goal.rotation).abs()
+            # Full-range turns command a sampled angle instead of the nominal one.
+            commanded = state["maneuver_target_rotation"][:, 0] if "maneuver_target_rotation" in state.keys() else goal.rotation
+            yaw = (state["maneuver_rotation"][:, 0] - commanded).abs()
             vel = out["observation", "privileged"][:, :3].norm(dim=-1)
             score += 4*xy + 4*tilt + yaw + .15*vel + 2*(pose[:, 2]-.78).abs()
             if start+j >= len(seed)-goal.stable_steps:

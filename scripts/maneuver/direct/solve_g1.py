@@ -15,7 +15,7 @@ from anyto.collocation import run_ipopt_nlp
 from anyto.unified.compiler import compile_motion, pack_initial_guess, unpack_motion
 
 
-def solve(model, angle, out):
+def solve(model, angle, out, forward=0.):
     r = Robot(model, symmetrize=False)
     c = r.spec["control"]
     np.testing.assert_allclose(r.mass, c["mass"])
@@ -33,6 +33,7 @@ def solve(model, angle, out):
         }
     pb = tasks.make_problem(tasks.parse(row, r), r)
     pb.mirror = None  # Full joint coordinates for the independent drives.
+    pb.q_end[0] += forward  # A stand-to-stand jump that lands this far ahead.
     for i, name in enumerate(r.names):
         bounds = r.spec["limit_overrides"][name]
         np.testing.assert_allclose(
@@ -44,7 +45,7 @@ def solve(model, angle, out):
     np.testing.assert_allclose(pb.q_start[2], c["height"], atol=1e-6)
     dt = c["dt"] * c["substeps"]
     # Two 20 ms position commands per 40 ms interval, then one final hold.
-    counts = (14, 13, 19) if isinstance(angle, str) else (13, 11, 22)
+    counts = (14, 13, 19) if isinstance(angle, str) and not forward else (13, 11, 22)
     for phase, n in zip(pb.phases, counts, strict=True):
         if not phase.T[0] <= 2 * n * dt <= phase.T[1]:
             raise ValueError(f"Invalid {phase.name} duration")
@@ -115,7 +116,7 @@ def solve(model, angle, out):
     receipt = {
         key: info[key] for key in ("ok", "status", "iters", "wall_s", "setup_s", "objective", "inf_pr_last")
     }
-    receipt.update(angle=angle, phase_steps=[2 * n for n in counts])
+    receipt.update(angle=angle, forward=forward, phase_steps=[2 * n for n in counts])
     (out / "receipt.json").write_text(json.dumps(receipt, indent=2))
     if not info["ok"] or not np.isfinite(x).all():
         raise RuntimeError(receipt)
@@ -123,7 +124,8 @@ def solve(model, angle, out):
     ref = np.hstack([p["bodies"]["robot"]["Q"][:, :-1] for p in sol])
     commands = x[actions].T
     commands = np.vstack([commands, commands[-1]])
-    if commands.shape != (c["horizon"], r.nj) or np.abs(commands).max() > 5.000001:
+    # The commands cover the jump; the collector holds the last one through recovery.
+    if commands.shape[1] != r.nj or len(commands) > c["horizon"] or np.abs(commands).max() > 5.000001:
         raise ValueError("Invalid solution shape or bounds")
     np.savez(out / "actions.npz", actions=commands.astype(np.float32), names=r.names, reference=ref.T)
 
@@ -131,7 +133,8 @@ def solve(model, angle, out):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("model", type=Path)
-    parser.add_argument("angle", choices=("90", "270", "stand_front360", "stand_right360"))
+    parser.add_argument("angle", choices=("90", "270", "stand_front360", "stand_right360", "stand_jump"))
     parser.add_argument("out", type=Path)
+    parser.add_argument("--forward", type=float, default=0., help="landing distance ahead in metres")
     args = parser.parse_args()
-    solve(args.model, int(args.angle) if args.angle.isdigit() else args.angle, args.out)
+    solve(args.model, int(args.angle) if args.angle.isdigit() else args.angle, args.out, args.forward)
