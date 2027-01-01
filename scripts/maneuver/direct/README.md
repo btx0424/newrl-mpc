@@ -104,5 +104,7 @@ time_g1_stage corrected_replay "$py" "$dir/replay_g1.py" "$candidate"
 The front flip uses two recovery passes. The right flip adjusts the launch
 from step 18 using the reference pelvis pose during flight and upright
 recovery after landing. Both are fixed open-loop sequences at execution.
-Use `--rounds 0 --seed 31` for fresh collection. To skip optimization,
-collect directly from the bundled seeds by omitting `--initial`.
+Their commands exceed the current action clamps, and the front flip touches the
+ground with its hands, so they no longer pass the tasks. They are kept as
+`assets/maneuver_seeds/*_anymotion_actions.npz`, the starting points for
+`refine_flip.py`. See "Standing G1 flip priors" in the project README.

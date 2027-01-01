@@ -15,6 +15,7 @@ def optimize_recovery(env, seed, base, bound, *, first=65, block=3, candidates=3
     from the original reset without feedback or intermediate restores.
     """
     n, device = env.num_envs, env.device
+    feet, _ = env.scene.entities["robot"].find_bodies("(left|right)_ankle_roll_link")
     goal = env.mdp.goal
     controls = seed.expand(n, -1, -1).clone()
     planner = type(env)(replace(env.config, num_envs=n*candidates))
@@ -40,6 +41,7 @@ def optimize_recovery(env, seed, base, bound, *, first=65, block=3, candidates=3
         delta[n:5*n, 4:6] = ankle
         delta[n:5*n, 10:12] = ankle
         score = torch.zeros(candidates*n, device=device)
+        ended = torch.zeros(candidates*n, dtype=torch.bool, device=device)
         for j in range(length):
             action = controls[index, start+j]
             action[:, :12] += min(1., (j+1)/4) * delta
@@ -52,12 +54,22 @@ def optimize_recovery(env, seed, base, bound, *, first=65, block=3, candidates=3
             commanded = state["maneuver_target_rotation"][:, 0] if "maneuver_target_rotation" in state.keys() else goal.rotation
             yaw = (state["maneuver_rotation"][:, 0] - commanded).abs()
             vel = out["observation", "privileged"][:, :3].norm(dim=-1)
+            if goal.heading_tolerance is not None:
+                # A flip may land off its origin. Balance over the feet, a standing G1's pelvis
+                # being 5 cm ahead of its ankles, and only then correct the position.
+                lean = pose[:, :2] - out["physical_state", "robot", "body_pose_w"][:, feet, :2].mean(1)
+                xy = (xy - .1).clamp_min(0) + (lean - lean.new_tensor((.05, 0.))).norm(dim=-1)
+                x, y, z, w = pose[:, 3:7].unbind(-1)
+                yaw = yaw + 2*torch.atan2(2*(w*z + x*y), 1 - 2*(y.square() + z.square())).abs()
+            if start+j < len(seed)-1:
+                ended |= out["done"][:, 0]
             score += 4*xy + 4*tilt + yaw + .15*vel + 2*(pose[:, 2]-.78).abs()
             if start+j >= len(seed)-goal.stable_steps:
                 score += 20*(state["maneuver_stable_steps"][:, 0] == 0)
         score += 7*vel + 2*delta.square().mean(-1)
+        score += 200*ended
         if start+length == len(seed):
-            score -= 200*(out["reward", "task"][:, 0] > 0).float()
+            score -= 200*((out["reward", "task"][:, 0] > 0) & ~ended).float()
         pick = score.nan_to_num(nan=1e6).view(candidates,n).argmin(0)*n + batch
         ramp = torch.arange(1, len(seed)-start+1, device=device).clamp_max(4)/4
         controls[:, start:, :12] += ramp[None,:,None]*delta[pick,None]

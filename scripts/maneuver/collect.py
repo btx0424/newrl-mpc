@@ -31,6 +31,13 @@ def _hold_last(actions: torch.Tensor, steps: int) -> torch.Tensor:
     return torch.cat((actions, tail), dim=-2)
 
 
+def _settle(actions: torch.Tensor, stance: torch.Tensor, steps: int, blend: int = 40) -> torch.Tensor:
+    """Ease the final command into the standing stance, which balances better than a landing pose."""
+    ramp = torch.arange(1, steps - len(actions) + 1, device=actions.device).div(blend).clamp(max=1)
+    ramp = (3 * ramp.square() - 2 * ramp.pow(3))[:, None]
+    return torch.cat((actions, torch.lerp(actions[-1:], stance, ramp)))
+
+
 def action_bounds(cfg, names, device):
     """Per-channel policy-action bounds: the task's joint clamps, at most the seed range of 5."""
     (action,) = cfg.mdp.actions.values()
@@ -85,13 +92,19 @@ def main():
     nominal = torch.as_tensor(clip['actions'], device=env.device).clamp(-bound, bound)
     if not 0 < len(nominal) <= goal.horizon:
         raise ValueError('Action horizon mismatch')
-    if len(nominal) != goal.horizon and not a.task.startswith('G1Jump'):
+    if len(nominal) != goal.horizon and not a.task.startswith(('G1Jump', 'G1FrontFlip', 'G1RightFlip')):
         raise ValueError('Action horizon mismatch')
-    # Jump seeds cover the flight. Hold the last action to initialize the
+    # Jump and flip seeds cover the flight. Hold the last action to initialize the
     # recovery tail, then let shooting adjust the full horizon.
     seed_steps = len(nominal)
     if seed_steps < goal.horizon:
-        nominal = _hold_last(nominal[None], goal.horizon)[0]
+        if a.task.startswith('G1Jump'):
+            nominal = _hold_last(nominal[None], goal.horizon)[0]
+        else:
+            # Mean reset pose, expressed as the policy action that commands it.
+            offset = torch.stack(env.mdp._reset_bounds).mean(0)[3:3 + len(names)]
+            scale = torch.tensor([channel.scale for channel in env.scene.actions.channels], device=env.device)
+            nominal = _settle(nominal, offset / scale, goal.horizon)
     n, dim, horizon = a.worlds, env.action_dim, goal.horizon
     repeats, candidates, knots = 4, n // 4, 20
     env.reset(); start = env.snapshot()

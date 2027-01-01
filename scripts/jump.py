@@ -14,7 +14,7 @@ import numpy as np
 import torch
 from tensordict import TensorDict
 
-from newrl.env import StatelessEnvironment
+from newrl.core.env import StatelessEnvironment
 from newrl.projects import load_projects
 from newrl_mpc.planner import SamplingMPC, SamplingMPCConfig
 from newrl_mpc.recording import TrajectoryRecorder

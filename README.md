@@ -190,25 +190,43 @@ py=../../newrl/.venv/bin/python
 
 ### Standing G1 flip priors
 
-The [direct AnyMotion pipeline](scripts/maneuver/direct/README.md) supplies
-`G1FrontFlip` (stand_front360) and `G1RightFlip` (stand_right360).
-Under 512 stationary resets per task with collection seed 31, the fixed
-commands passed 151 and 449 trials respectively. Each archive keeps 32
-successful trajectories. Append `Sparse` or `Shaped` for relabeled variants.
-Rebuild from bundled commands on an idle GPU in a fresh directory.
+`G1FrontFlip` and `G1RightFlip` must turn a full 360 degrees in the air, touch
+the ground only with the feet, and stand facing forward for two seconds.
+`refine_flip.py` searches for a seed that meets this within the action clamps.
+It starts from the [direct AnyMotion solutions](scripts/maneuver/direct/README.md),
+kept as `assets/maneuver_seeds/*_anymotion_actions.npz`. Those commands exceed
+the clamps and fail the current tasks when used directly.
+
+```bash
+py=../../newrl/.venv/bin/python
+"$py" scripts/maneuver/refine_flip.py G1FrontFlip --rounds 240 --seed 2 --sigma .25 \
+    --initial assets/maneuver_seeds/G1FrontFlip_anymotion_actions.npz --out NEW_SEED.npz
+```
+
+The bundled right-flip seed came from the same search with `--seed 1 --sigma .35`,
+before the balance term was added to its score, so a new search gives a different
+seed. Search results depend on the random seed; try several.
+
+`collect.py` then fits a recovery to each reset. From the bundled seeds, 473 of
+512 front flips and 310 of 512 right flips succeeded. Each archive keeps 32.
 
 ```bash
 set -e
 out=$(mktemp -d "$PWD/outputs/flips.XXXXXXXX")
-py=../../newrl/.venv/bin/python
 for task in G1FrontFlip G1RightFlip; do
-    "$py" scripts/maneuver/collect.py "$task" --seed 31 --worlds 512 --rounds 0 --out "$out"
+    "$py" scripts/maneuver/collect.py "$task" --worlds 512 --rounds 0 --out "$out"
     "$py" scripts/maneuver/relabel.py --dir "$out" --tasks "$task"
     for suffix in '' Sparse Shaped; do
         "$py" scripts/maneuver/verify.py "$task$suffix" --dir "$out"
     done
 done
 ```
+
+### All G1 priors
+
+`../../jump-priors/native-recovery/complete` holds the current archives of
+`G1Maneuver`, the three jump turns and both flips. Browse them with the folder
+command above.
 
 ## Run
 
