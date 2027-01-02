@@ -1,0 +1,14 @@
+{
+  "demonstrations": 128,
+  "content_hash": {
+    "G1Jump": "1622687faf8ecfa8e0c5e91dd781e057e732ff32d339a94f0452a6db8555f06b",
+    "G1JumpChain": "9237b1f948be80db5195460aac9925562b779969a37f5df84333f460ffd568b2"
+  },
+  "built_with": {
+    "newrl": "d4104281480331698d58a43e3be6796168e20b08",
+    "newton": "1.9.0",
+    "warp": "1.20.1",
+    "torch": "2.16.0+cu132",
+    "gpu": "NVIDIA GeForce RTX 5090"
+  }
+}

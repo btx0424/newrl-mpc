@@ -228,6 +228,42 @@ done
 `G1Maneuver`, the three jump turns and both flips. Browse them with the folder
 command above.
 
+### Reproducible G1Jump and G1JumpChain priors
+
+`assets/maneuver_seeds/G1Jump_demonstrations.npz` holds the start states and
+actions of 128 single jumps: 32 each of 90, 180 and 270 degree turns in place and
+1 m forward jumps. `jump_prior.py` replays them with deterministic physics, which
+takes under a minute and gives the same tensors every time. NewRL's
+`jump_chain_prior.py` then relabels them for `G1JumpChain`.
+
+```bash
+set -e
+py=/path/to/venv/bin/python   # needs newrl, newton, and the versions below
+demos=assets/maneuver_seeds/G1Jump_demonstrations
+out=NEW_DIR
+"$py" scripts/maneuver/jump_prior.py build "$demos.npz" "$out/G1Jump.pt"
+"$py" ../../newrl/scripts/jump_chain_prior.py "$out/G1Jump.pt" "$out/G1JumpChain.pt"
+"$py" scripts/maneuver/jump_prior.py hash --reference "$demos.json" "$out/G1Jump.pt" "$out/G1JumpChain.pt"
+```
+
+All 128 should succeed on replay and pass the converter's strict check in both
+roles. The JSON file holds the expected content hashes and the versions behind
+them. Ordinary file hashes differ between identical archives. Newton promises
+repeatable results only for one GPU model and one set of versions, so a different
+setup may give a different hash.
+
+`build` refuses a G1 model other than the one the jumps were frozen with. Cached
+robot bundles are not rebuilt when their recipe changes, and a model with other
+foot contacts makes every jump fail.
+
+The demonstrations came from `collect.py` with seeds 7, 8 and 9, 512 worlds and
+`--rounds 0`, using `--full-turn 90`, `180` and `270` for the turns. They were
+pooled with `pool_jumps.py`, replayed, and reduced to the first 32 of each kind that
+passed the strict check in both roles. This is a selected set: among the replayed
+180 degree turns, only 46 of 83 passed. `collect.py` itself is not reproducible, even
+with a fixed seed, so running it again gives different jumps. To use new ones,
+freeze a pooled `G1Jump` archive with `jump_prior.py freeze ARCHIVE.pt NEW.npz`.
+
 ## Run
 
 ```sh
