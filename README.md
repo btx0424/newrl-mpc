@@ -264,6 +264,9 @@ passed the strict check in both roles. This is a selected set: among the replaye
 with a fixed seed, so running it again gives different jumps. To use new ones,
 freeze a pooled `G1Jump` archive with `jump_prior.py freeze ARCHIVE.pt NEW.npz`.
 
+Earlier `G1Jump.pt` archives hold different jumps, so training results that used them
+are not directly comparable with results from this set.
+
 ## Run
 
 ```sh
